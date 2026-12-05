@@ -127,6 +127,13 @@ cd frontend && npm run build
 - [扩展开发指南 (`docs/EXTENSIONS.md`)](docs/EXTENSIONS.md)
 - [系统设计汇报 PDF (`docs/design/AgentNexus_Design_Report.pdf`)](docs/design/AgentNexus_Design_Report.pdf)
 
+## 免责声明与合规使用须知 (Disclaimer)
+
+1. **项目定位**：AgentNexus 是一个通用的开源任务调度与交互框架，仅面向个人学习、科研实验及合法合规的分布式 Agent 工程集成。
+2. **第三方服务条款合规**：本项目不内置也不绑定任何特定模型服务。使用者须自行确保所接入的 Agent、模型接口及数据源严格遵守对应服务商的服务条款（Terms of Service）与使用政策。**请勿将本项目用于绕过任何第三方消费端产品的访问限制、速率限制或安全防护，亦不得用于未经授权的转售、分发或自动化滥用**；如需长期、自动化或面向多用户接入商业模型，请使用各服务商官方授权的开发者 API 或本地自托管模型。
+3. **部署安全与人工监督**：默认配置面向本地开发或受信任内网环境；如需部署至公网，请务必配置 HTTPS、访问鉴权（如 Nginx Basic Auth / OAuth / 内网穿透）及最小权限隔离。涉及财务、医疗、法律、生产环境变更等高风险操作时，必须保留人工审核环节（Human-in-the-loop）。
+4. **责任限制**：本软件依据 [MIT License](LICENSE) 按“现状（AS IS）”提供，不提供任何明示或暗示的担保。因使用、修改或部署本项目（包括但不限于违反第三方条款导致的账号受限/封禁、配置不当引发的数据泄露或业务损失）所产生的一切后果，均由使用者自行承担，项目作者及贡献者不承担任何法律责任。
+
 ## License
 
 [MIT](LICENSE)
