@@ -1,0 +1,312 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{fontspec}
+\usepackage{babel}
+\babelprovide[import, main]{chinese}
+\babelfont{rm}{Noto Serif CJK SC}
+\babelfont{sf}{Noto Sans CJK SC}
+\babelfont{tt}{Noto Sans Mono CJK SC}
+
+\usepackage[a4paper,top=22mm,bottom=22mm,left=19mm,right=19mm,headheight=24pt]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\usepackage{hyperref}
+
+% ---- Color Palette (Deep Navy + Teal Accent) ----
+\definecolor{primary}{RGB}{24, 54, 97}
+\definecolor{accent}{RGB}{15, 118, 110}
+\definecolor{slate}{RGB}{71, 85, 105}
+\definecolor{surface}{RGB}{244, 247, 251}
+\definecolor{bordercol}{RGB}{203, 213, 225}
+\definecolor{codebg}{RGB}{248, 250, 252}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=primary,
+  urlcolor=accent,
+  citecolor=primary,
+  pdftitle={AgentNexus 分布式 Agent 任务调度与交互中枢架构设计报告},
+  pdfauthor={AgentNexus Architecture Team}
+}
+
+% ---- Spacing & Paragraph Rhythm ----
+\setlength{\parskip}{6pt plus 2pt minus 1pt}
+\setlength{\parindent}{0pt}
+\linespread{1.22}
+\sloppy
+
+% ---- Header & Footer ----
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{slate}\sffamily AgentNexus 系统架构与详细设计报告}
+\fancyhead[R]{\small\color{slate}\sffamily 版本 v1.1}
+\fancyfoot[C]{\small\color{slate}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{bordercol}\leaders\hrule height \headrulewidth\hfill}}
+
+% ---- Custom Callout Box ----
+\newcommand{\takeaway}[2]{%
+  \vspace{5pt}\noindent\colorbox{primary!7}{%
+    \parbox{\dimexpr\linewidth-2\fboxsep\relax}{%
+      \vspace{4pt}\textbf{\color{primary}\sffamily #1：}\hspace{0.4em}#2\vspace{4pt}%
+    }%
+  }\vspace{5pt}%
+}
+
+% ---- Listings Styling ----
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{bordercol},
+  breaklines=true,
+  breakatwhitespace=true,
+  columns=flexible,
+  keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  aboveskip=6pt,
+  belowskip=6pt
+}
+
+\captionsetup{font={small,sf},labelfont={bf,color=primary},skip=6pt}
+
+\begin{document}
+
+% ==================== Title Banner ====================
+\thispagestyle{empty}
+\noindent\colorbox{primary}{%
+  \parbox{\dimexpr\linewidth-2\fboxsep\relax}{%
+    \vspace{10pt}
+    \hspace{8pt}\begin{minipage}{\dimexpr\linewidth-16pt\relax}
+      {\color{white}\sffamily
+        {\footnotesize\bfseries TECHNICAL ARCHITECTURE \& SYSTEM DESIGN SPECIFICATION}\\[6pt]
+        {\LARGE\bfseries AgentNexus：分布式 Agent 任务调度与多模态交互中枢}\\[8pt]
+        {\normalsize 从粗到细的系统架构、通信协议、前端交互与可扩展性设计汇报}\\[12pt]
+        {\footnotesize 版本：v1.1 \quad|\quad 形态：前后端分离 + 独立 Agent SDK + 可插拔扩展框架 \quad|\quad 日期：2026 年 12 月}
+      }
+    \end{minipage}
+    \vspace{10pt}
+  }%
+}
+\vspace{-2pt}
+\noindent{\color{accent}\rule{\linewidth}{2.5pt}}
+
+\vspace{6pt}
+
+\takeaway{核心设计摘要}{%
+AgentNexus 是一套前后端完全分离的分布式 Agent 任务调度与类 Chatting 交互中枢。中心服务器通过基于 \texttt{an\_live\_} 前缀与 SHA-256 哈希鉴权的 API Key 管理异构 Agent 建联；采用\textbf{控制面（WebSocket / HTTP Pull）与数据面（二进制附件存储服务）分离}的架构，同时支持低延迟流式文本 Token 回传以及图片、压缩包等大体积多模态文件交付；并在核心任务总线上预留了 \textbf{MCP（Model Context Protocol）}、\textbf{Sandbox（沙盒隔离）} 与 \textbf{Compute（异构算力）} 三大标准扩展插槽，开箱即用且具备长期演进能力。%
+}
+
+\vspace{2pt}
+\tableofcontents
+\vspace{6pt}
+
+% ==================== Section 1 ====================
+\section{项目定位与核心需求拆解}
+
+随着多智能体（Multi-Agent）系统从单机脚本走向跨网络、跨运行时的分布式协作，开发者亟需一个轻量、标准、可观测的“中心枢纽”，将分散在本地电脑、云主机、内网服务器或边缘设备上的各类 Agent 统一接入，并以直观的对话式界面进行任务派发与结果回收。AgentNexus 的核心设计目标拆解为五大维度：
+
+\begin{itemize}
+  \setlength{\itemsep}{3pt}
+  \item \textbf{双向任务调度与多模态结果回传}：Agent 主动向中心服务器建联并请求/接收任务，执行过程中实时回传流式文字（Token Chunk），任务完成时支持附带任意二进制文件（PNG/JPEG 图像、ZIP 压缩包、PDF 报告等）并保证 SHA-256 完整性校验。
+  \item \textbf{基于 Agent Key 的多端接入鉴权}：中心服务器可动态签发、查看、轮换与吊销独立的 Agent Key，每个 Key 对应一类或一组 Agent 能力，支持实时在线状态监测与按 Key 精准路由任务。
+  \item \textbf{前后端分离的类 Chatting 交互终端}：前端为独立 React/TypeScript SPA，提供多会话管理、流式打字机消息渲染、图片内联预览、压缩包卡片下载、目标 Key 切换以及运行时系统配置编辑。
+  \item \textbf{面向未来的三域扩展架构}：在协议载荷、数据模型、后端抽象层与前端配置面板中，原生预留 \textbf{MCP}、\textbf{Sandbox} 与 \textbf{Compute} 扩展注册中心与生命周期钩子。
+  \item \textbf{工程可复用与 GitHub 开箱即用}：零重型外部中间件依赖（默认内嵌 SQLite 与本地文件存储），完整提供后端、前端、Python Agent SDK、可运行演示 Agent 与分层测试套件。
+\end{itemize}
+
+% ==================== Section 2 ====================
+\section{宏观架构设计：前后端分离与双通道解耦}
+
+为兼顾实时交互体验、大文件传输可靠性与工程部署简洁性，AgentNexus 采用五层解耦架构（如图~\ref{fig:arch} 所示）。前端与后端之间严格通过 RESTful API 与 WebSocket 通信，无服务端模板耦合；Agent 端与中心服务器之间采用\textbf{双模接入协议}（WebSocket 优先，HTTP Pull 兜底），既满足毫秒级 Token 推送，也兼容仅允许出站 HTTP 的受限网络环境。
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig_architecture.pdf}
+  \caption{AgentNexus 五层解耦系统总体架构图}
+  \label{fig:arch}
+\end{figure}
+
+表~\ref{tab:modules} 概括了各核心模块的技术选型与职责边界。
+
+\begin{table}[!htbp]
+\centering
+\small
+\caption{AgentNexus 核心模块职责与技术栈映射}
+\label{tab:modules}
+\begin{tabularx}{\linewidth}{l l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{模块路径} & \textbf{核心技术} & \textbf{主要职责与边界} \\
+\midrule
+\texttt{backend/app/routers/} & FastAPI + Pydantic v2 & 提供版本化 REST 接口（\texttt{/api/v1/*}）及双端 WebSocket 路由，负责输入校验与错误标准化。 \\
+\texttt{backend/app/task\_manager.py} & \texttt{asyncio} + SQLite & 维护在线 Agent 连接池、前端会话订阅组、任务排队与派发、流式 Token 聚合及取消信号广播。 \\
+\texttt{backend/app/storage.py} & 本地文件系统 + SHA-256 & 统一管理用户上传与 Agent 回传的二进制文件，执行路径安全清洗、体积限额与 MIME 识别。 \\
+\texttt{backend/app/extensions/} & ABC 抽象层 + Registry & 定义 MCP、Sandbox、Compute 三类扩展统一接口、配置持久化与健康探测（Health Probe）。 \\
+\texttt{agent\_sdk/} & Python \texttt{websockets} + \texttt{httpx} & 提供 \texttt{AgentClient} 与 \texttt{TaskContext}，封装心跳、断线指数退避重连、流式发包与文件上传。 \\
+\texttt{frontend/} & React 18 + Vite + Tailwind & 提供类 ChatGPT 多会话交互体验、Key 选择与状态指示、附件预览/下载与扩展配置面板。 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==================== Section 3 ====================
+\section{细粒度通信协议与数据流设计}
+
+\subsection{控制面与数据面分离策略}
+
+若直接将图片、大型 ZIP 压缩包进行 Base64 编码后塞入 WebSocket 文本帧，会导致内存膨胀（约增加 33\% 体积）、事件循环阻塞与帧超限断连。因此，AgentNexus 采用\textbf{控制面与数据面分离}策略（如图~\ref{fig:seq} 所示）：
+\begin{enumerate}
+  \setlength{\itemsep}{2pt}
+  \item \textbf{控制面（WebSocket JSON 帧）}：仅承载轻量级信令，包括建联握手 \texttt{agent.hello}、心跳 \texttt{ping/pong}、任务派发 \texttt{task.assign}、流式文字增量 \texttt{task.token}、进度状态 \texttt{task.status}、完成汇总 \texttt{task.complete} 与取消指令 \texttt{task.cancel}。
+  \item \textbf{数据面（HTTP Multipart 文件接口）}：Agent 生成图片或压缩包后，携带自身的 \texttt{X-Agent-Key} 请求头调用 \texttt{POST /api/v1/files/upload} 上传二进制流，服务端计算 SHA-256 并落盘返回 \texttt{file\_id}；随后 Agent 仅需在 \texttt{task.complete} 帧的 \texttt{attachments} 数组中引用 \texttt{file\_id} 即可。前端通过 \texttt{GET /api/v1/files/\{file\_id\}/download} 实现图片内联渲染或浏览器附件下载。
+\end{enumerate}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig_sequence.pdf}
+  \caption{任务派发、流式 Token 转发与二进制文件回传端到端时序图}
+  \label{fig:seq}
+\end{figure}
+
+\subsection{标准 JSON 帧协议示例}
+
+所有 WebSocket 消息统一遵循 \texttt{\{"type": "<event>", "payload": \{...\}, "ts": <unix\_ms>\}} 封装格式。以下给出任务派发帧与流式 Token 帧的核心结构：
+
+\begin{lstlisting}
+// Server -> Agent: Task Assignment Frame (task.assign)
+{
+  "type": "task.assign",
+  "payload": {
+    "task_id": "tsk_8f91a2c4...",
+    "session_id": "ses_3c10b9e1...",
+    "prompt": "Analyze uploaded logs and return a chart PNG plus a diagnostic ZIP archive",
+    "input_attachments": [{"file_id": "fil_01...", "filename": "app.log", "mime_type": "text/plain"}],
+    "extensions": {"mcp_ids": ["ext_mcp_1"], "sandbox_id": "ext_sbx_1", "compute_id": null},
+    "timeout_sec": 300
+  }
+}
+
+// Agent -> Server: Streaming Token & Completion Frames
+{"type": "task.token", "payload": {"task_id": "tsk_8f91a2c4...", "delta": "Parsing logs...", "seq": 1}}
+{"type": "task.complete", "payload": {"task_id": "tsk_8f91a2c4...", "content": "Done.", "attachments": ["fil_img_01", "fil_zip_02"]}}
+\end{lstlisting}
+
+\subsection{任务状态机与容错机制}
+
+为处理 Agent 离线、网络闪断、用户主动中止及执行超时等真实生产场景，中心服务器内置严格的任务状态机（如图~\ref{fig:fsm} 所示）。当目标 Key 对应的 Agent 离线时，任务持久化为 \texttt{queued} 状态；一旦该 Key 的 Agent 重新上线或发起 HTTP Pull 请求，调度器自动按 FIFO 顺序补发积压任务。
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.96\linewidth]{fig_state_machine.pdf}
+  \caption{AgentNexus 任务全生命周期有限状态机}
+  \label{fig:fsm}
+\end{figure}
+
+% ==================== Section 4 ====================
+\section{数据模型与安全设计}
+
+系统默认采用零配置的 SQLite 持久化引擎（支持通过环境变量无缝切换数据库文件路径），核心包含 7 张规范化数据表（如表~\ref{tab:schema} 所示）。所有时间字段统一采用 UTC ISO-8601 字符串，扩展字段采用 JSON 序列化存储以保持向前兼容。
+
+\begin{table}[!htbp]
+\centering
+\small
+\caption{SQLite 核心数据表结构与安全设计摘要}
+\label{tab:schema}
+\begin{tabularx}{\linewidth}{l l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{数据表名} & \textbf{主键 / 索引} & \textbf{关键字段与设计要点} \\
+\midrule
+\texttt{agent\_keys} & \texttt{id}, \texttt{key\_hash} & 字段含 \texttt{name}, \texttt{key\_prefix}, \texttt{key\_hash} (SHA-256), \texttt{status}, \texttt{capabilities\_json}, \texttt{last\_seen\_at}。明文 Key 仅在创建或轮换时返回一次，绝不明文落库。 \\
+\texttt{sessions} & \texttt{id}, \texttt{updated\_at} & 字段含 \texttt{title}, 默认绑定的 \texttt{agent\_key\_id}, 会话级 \texttt{config\_json}（如启用的扩展 ID 列表）。 \\
+\texttt{messages} & \texttt{id}, \texttt{session\_id} & 字段含 \texttt{role} (user/assistant/system), \texttt{content}, 关联 \texttt{task\_id}, \texttt{attachments\_json}（文件元数据数组）。 \\
+\texttt{tasks} & \texttt{id}, \texttt{agent\_key\_id} & 字段含 \texttt{session\_id}, \texttt{prompt}, \texttt{status}, \texttt{input\_files\_json}, \texttt{output\_files\_json}, \texttt{extensions\_json}, \texttt{error\_message} 及起止时间戳。 \\
+\texttt{files} & \texttt{id}, \texttt{sha256} & 字段含 \texttt{original\_name}, 清洗后的 \texttt{storage\_path}, \texttt{mime\_type}, \texttt{size\_bytes}, \texttt{sha256}, \texttt{uploaded\_by} (user/agent)。 \\
+\texttt{system\_config} & \texttt{key} (PK) & 键值表存储全局运行时配置：\texttt{default\_timeout\_sec}, \texttt{max\_upload\_mb}, \texttt{default\_agent\_key\_id}, \texttt{server\_name} 等。 \\
+\texttt{extensions} & \texttt{id}, \texttt{kind} & 字段含 \texttt{kind} (mcp / sandbox / compute), \texttt{name}, \texttt{enabled}, \texttt{endpoint}, \texttt{config\_json} 与最近健康状态。 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\takeaway{安全纵深防护原则}{%
+1）\textbf{密钥最小暴露}：Agent Key 采用 \texttt{secrets.token\_urlsafe(32)} 生成 256-bit 熵，后端以 \texttt{hashlib.sha256} 摘要后入库并以常量时间比较（\texttt{hmac.compare\_digest}）鉴权；吊销 Key 时立即触发对应 WebSocket 强制断开。
+2）\textbf{文件安全隔离}：上传文件强制以 UUID 重命名落盘，彻底杜绝目录遍历（Path Traversal）；同时校验体积上限（默认 50\,MB，可在前端配置中心调整）与 SHA-256 完整性校验码。%
+}
+
+% ==================== Section 5 ====================
+\section{类 Chatting 前端交互设计}
+
+前端采用 React 18 + TypeScript + Vite + Tailwind CSS 构建，与后端完全解耦（开发期通过 Vite Proxy 转发 \texttt{/api} 与 \texttt{/ws}，生产期可静态部署于 Nginx/CDN 或独立容器）。界面划分为四个主视图：
+
+\begin{itemize}
+  \setlength{\itemsep}{3pt}
+  \item \textbf{对话工作台（Chat Workspace）}：左侧为会话列表（新建、重命名、删除）；顶部栏内置\textbf{实时 Agent Key 选择器}，以绿/灰状态灯显示各 Key 的在线情况与上报的能力标签；消息区支持流式打字机 Token 增量渲染、代码块展示、图片附件内联缩略图与点击放大预览、以及 ZIP/通用文件的元信息下载卡片；底部输入栏支持多文件上传、单条消息临时覆盖调用 Key 及任务运行中一键取消。
+  \item \textbf{Key 管理中心（Agent Keys）}：支持创建新 Key（配置名称、描述与允许的扩展权限）、一次性明文密钥弹窗复制（并自动生成可直接粘贴运行的 Agent 启动命令）、密钥轮换与一键吊销。
+  \item \textbf{系统配置面板（Settings）}：可视化编辑并持久化中心服务器全局参数（默认任务超时、最大上传限制 MB、默认调用 Key、服务展示名称等）。
+  \item \textbf{扩展中心（Extensions Hub）}：分标签页管理 MCP 服务器、沙盒运行档位与算力计算节点配置，支持一键连通性测试（Probe）与启停开关，并在会话发送任务时透传给目标 Agent。
+\end{itemize}
+
+% ==================== Section 6 ====================
+\section{面向未来的三域扩展架构设计}
+
+为避免未来引入工具调用、代码安全执行或大规模算力调度时重构核心调度器，AgentNexus 在后端引入统一的 \texttt{ExtensionProvider} 抽象接口与 \texttt{ExtensionRegistry} 注册中心（如图~\ref{fig:ext} 所示）。任何扩展只需实现 \texttt{validate\_config()}、\texttt{health\_check()} 与 \texttt{build\_task\_context()} 三个钩子方法即可注册进任务分发管线。
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig_extensions.pdf}
+  \caption{面向 MCP、Sandbox 与 Compute 的三域可插拔扩展架构}
+  \label{fig:ext}
+\end{figure}
+
+
+% ==================== Section 6.5: Local Bridge ====================
+\section{Local Bridge：面向外部本地 Agent 的双模进程间桥接设计}
+
+除进程内编写 Python 回调函数（\texttt{@agent.on\_task}）外，实际工程中常见另一类高频形态：开发者直接将独立客户端程序交给外部本地 Agent（如 Claude Code、Cursor、Gemini CLI 或其他语言编写的本地智能体），由该客户端在后台持续监听中心服务器，外部 Agent 只需阻塞等待本地消息并在处理完成后将文字流与本地文件回传即可。
+
+为此，AgentNexus 在 \texttt{agent\_nexus\_sdk.bridge} 与独立入口脚本 \texttt{examples/local\_bridge.py} 中原生提供\textbf{双模本地桥接架构}（如图~\ref{fig:bridge} 所示），无需修改中心服务器任何协议：
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig_local_bridge.pdf}
+  \caption{Local Bridge 双模本地代理桥接架构（Daemon + 本地 IPC / Stdio JSONL 管道）}
+  \label{fig:bridge}
+\end{figure}
+
+\begin{itemize}
+  \setlength{\itemsep}{3pt}
+  \item \textbf{模式 A：Daemon 守护进程 + 本地 HTTP IPC 与 CLI}：通过 \texttt{local\_bridge.py daemon} 启动后台监听进程并绑定 \texttt{127.0.0.1:<port>}；收到服务器任务时，守护进程自动将用户上传的输入附件下载至本地 \texttt{inbox/<task\_id>/} 目录并写入任务描述 JSON。外部本地 Agent 只需调用 \texttt{local\_bridge.py wait} 阻塞等待下一条本地任务，处理期间调用 \texttt{token} 命令实时推流，最终执行 \texttt{reply --text "..." --file a.png --file b.zip} 即可由守护进程自动完成文件上传与 \texttt{task.complete} 上报。
+  \item \textbf{模式 B：Stdio JSONL 子进程管道}：外部 Agent 可直接以子进程方式拉起 \texttt{local\_bridge.py stdio}，从标准输出（\texttt{stdout}）逐行读取 \texttt{task.assign} JSON 事件，并向标准输入（\texttt{stdin}）写入 \texttt{token}、\texttt{status}、\texttt{reply} 或 \texttt{error} JSON 指令，实现零端口占用的跨语言进程间通信。
+\end{itemize}
+
+% ==================== Section 7 ====================
+\section{分阶段落地方案与测试验收矩阵}
+
+项目严格按照“设计 $\rightarrow$ 核心后端 $\rightarrow$ SDK 与示例 $\rightarrow$ 前端 SPA $\rightarrow$ 全链路测试 $\rightarrow$ 文档与发布打包”的阶段顺序推进，并同步维护本地 Markdown 实施与测试笔记（\texttt{docs/notes/IMPLEMENTATION\_PLAN.md} 与 \texttt{docs/notes/TESTING\_PLAN.md}）。表~\ref{tab:plan} 总结了各阶段的交付产物与自动化质量门禁。
+
+\begin{table}[!htbp]
+\centering
+\small
+\caption{分阶段实施里程碑与自动化验收门禁}
+\label{tab:plan}
+\begin{tabularx}{\linewidth}{l l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{42mm}}
+\toprule
+\textbf{阶段} & \textbf{核心模块} & \textbf{关键交付内容} & \textbf{验收门禁} \\
+\midrule
+Stage 1 & 架构与设计 & 系统设计报告 PDF、实施计划与测试计划 Markdown 笔记 & PDF 编译 0 错误、视觉质检通过 \\
+Stage 2 & 中心服务器后端 & FastAPI 全套 REST/WS 接口、SQLite 持久化、文件存储与三域扩展层 & \texttt{pytest} 单元与集成测试 100\% 通过 \\
+Stage 3 & Agent SDK 与本地桥接 & \texttt{agent\_nexus\_sdk} 双模客户端、\texttt{demo\_agent.py} 及 \texttt{local\_bridge.py}（Daemon CLI + Stdio 管道） & 9 项单元/集成/E2E 测试（含桥接双模）100\% 通过 \\
+Stage 4 & 前后端分离前端 & React + Vite + TS + Tailwind 类 Chatting 界面、Key/配置/扩展管理 & \texttt{tsc} + \texttt{npm run build} 0 错误 \\
+Stage 5 & 文档与仓库打包 & \texttt{README.md}, \texttt{ARCHITECTURE.md}, \texttt{PROTOCOL.md}, \texttt{EXTENSIONS.md} 与 ZIP & 解压至干净目录后测试套件全绿 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}
